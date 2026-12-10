@@ -26,6 +26,8 @@ test('CLI maps read and write commands strictly and sends only one request after
   assert.deepEqual((await runCli(home, 'read', '--message', '7')).data.data, { operation: 'read', params: { messageId: 7 } });
   assert.deepEqual((await runCli(home, 'list', '--account', 'a', '--folder', 'inbox-a', '--unread', 'true', '--limit', '10')).data.data,
     { operation: 'list', params: { accountId: 'a', folderId: 'inbox-a', unread: true, limit: 10 } });
+  assert.deepEqual((await runCli(home, 'draft', '--file', file, '--folder', 'drafts-a', '--request-id', 'cli-draft-001')).data.data,
+    { operation: 'draft', params: { requestId: 'cli-draft-001', message: outgoing, folderId: 'drafts-a' } });
   assert.equal((await runCli(home, 'send', '--file', file, '--request-id', 'cli-send-001', '--confirm', 'true')).status, 2);
   const result = await runCli(home, 'send', '--file', file, '--request-id', 'cli-send-001');
   assert.equal(result.status, 1);

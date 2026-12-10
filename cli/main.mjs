@@ -10,7 +10,7 @@ import { outgoingMessage, requestId } from '../extension/schema.mjs';
 const commands = {
   help: [], setup: ['--port'], status: [], accounts: [], folders: ['--account'],
   list: ['--account', '--folder', '--unread', '--limit'], read: ['--message', '--max-body'],
-  draft: ['--file', '--request-id'], send: ['--file', '--request-id'], 'request-status': ['--request-id']
+  draft: ['--file', '--folder', '--request-id'], send: ['--file', '--request-id'], 'request-status': ['--request-id']
 };
 
 try {
@@ -33,7 +33,7 @@ try {
     if (setup.status !== 0) throw fault('SETUP_FAILED', 'Setup failed; requires a new directory, supported paths, and PowerShell 7');
     result = { ok: true, data: { home, registered: false, installed: false } };
   } else if (command === 'help') {
-    result = { ok: true, data: { commands, note: 'All output is JSON. send queues human review in Thunderbird, never approves. Use stable --request-id and query request-status before retrying. See README.md.' } };
+    result = { ok: true, data: { commands, note: 'All output is JSON. For a stable draft, pass --folder with a Drafts folder ID from the same account. send is experimental only and queues human review; it never approves. Use stable --request-id and query request-status before retrying. See README.md.' } };
   } else {
     const required = key => { if (!options[key]) throw fault('USAGE', `Missing ${key}`); return options[key]; };
     const number = (key, max) => {
@@ -59,6 +59,7 @@ try {
       try { params.requestId = requestId(required('--request-id')); }
       catch { throw fault('USAGE', 'Invalid or missing --request-id'); }
     }
+    if (command === 'draft' && options['--folder']) params.folderId = options['--folder'];
     if (['send', 'draft'].includes(command)) {
       const file = required('--file');
       try { params.message = outgoingMessage(JSON.parse(await readBounded(resolve(file), 256 * 1024))); }

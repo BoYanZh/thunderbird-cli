@@ -13,15 +13,19 @@ export function integer(value, min, max) {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw fault('INVALID_ARGS');
   return value;
 }
-export function accountPolicy(value) {
+export function accountPolicy(value, { allowSend = true } = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 30) throw fault('INVALID_ARGS');
   const output = Object.create(null);
   for (const [id, caps] of Object.entries(value)) {
-    text(id, 128); object(caps, ['read', 'draft', 'send']);
+    text(id, 128); object(caps, allowSend ? ['read', 'draft', 'send'] : ['read', 'draft']);
     if (Object.values(caps).some(v => typeof v !== 'boolean')) throw fault('INVALID_ARGS');
-    output[id] = { read: caps.read === true, draft: caps.draft === true, send: caps.send === true };
+    output[id] = { read: caps.read === true, draft: caps.draft === true, ...(allowSend ? { send: caps.send === true } : {}) };
   }
   return output;
+}
+export function bareMailbox(value) {
+  return typeof value === 'string' && value.length <= 254 &&
+    /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,63}$/.test(value) && !/[\r\n]/.test(value);
 }
 export function outgoingMessage(value) {
   object(value, ['accountId', 'identityId', 'to', 'cc', 'bcc', 'subject', 'body']);
@@ -35,7 +39,7 @@ export function outgoingMessage(value) {
     return values.map(v => {
       line(v, 254);
       // Deliberately limited to bare ASCII mailboxes; no groups, display names or header syntax.
-      if (!/^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,63}$/.test(v)) throw fault('INVALID_ARGS');
+      if (!bareMailbox(v)) throw fault('INVALID_ARGS');
       return v;
     });
   };

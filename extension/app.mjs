@@ -1,9 +1,10 @@
 import { fault, failure, success, object, text, integer, accountPolicy, header, bodyText } from './schema.mjs';
 
-export async function startExtension(api, { readOnly = false } = {}) {
-  const policyKey = readOnly ? 'readOnlyPolicy' : 'policy';
+export async function startExtension(api, { readOnly = false, draftOnly = false } = {}) {
+  const experimental = !readOnly && !draftOnly;
+  const policyKey = readOnly ? 'readOnlyPolicy' : draftOnly ? 'draftPolicy' : 'policy';
   const parsePolicy = value => {
-    if (!readOnly) return accountPolicy(value);
+    if (!readOnly) return accountPolicy(value, { allowSend: experimental });
     object(value, Object.keys(value ?? {}));
     const entries = Object.entries(value);
     if (entries.length > 256) throw fault('INVALID_ARGS');
@@ -30,15 +31,28 @@ export async function startExtension(api, { readOnly = false } = {}) {
   async function allowed(accountId, capability) {
     if ((await policy())[accountId]?.[capability] !== true) throw fault('FORBIDDEN');
   }
+  async function readableMessage(id) {
+    let message;
+    try { message = await api.messages.get(id); }
+    catch { throw fault('FORBIDDEN'); }
+    if (!message?.folder?.accountId || !message.folder.id) throw fault('FORBIDDEN');
+    await allowed(message.folder.accountId, 'read');
+    return message;
+  }
   async function visibleAccounts() {
     const accounts = await api.accounts.list(false), p = await policy();
     return accounts.filter(a => Object.hasOwn(p, a.id) && Object.values(p[a.id]).some(Boolean));
   }
-  const mail = readOnly ? null : (await import('./outbox.mjs')).outbox(api, allowed);
+  const mail = experimental ? (await import('./outbox.mjs')).outbox(api, allowed) :
+    draftOnly ? (await import('./drafts.mjs')).drafts(api, allowed) : null;
   async function dispatch({ operation, params = {} }) {
-    if (mail && (operation === 'send' || operation === 'draft')) return mail.submit(params, operation);
+    if (mail && (operation === 'draft' || experimental && operation === 'send')) return mail.submit(params, operation);
     if (mail && operation === 'request-status') return mail.status(params);
-    if (operation === 'status') { object(params, []); return { connected: ready, requiresApproval: true, ...(readOnly ? { readOnly: true } : {}) }; }
+    if (operation === 'status') {
+      object(params, []);
+      return { connected: ready, edition: readOnly ? 'read-only' : draftOnly ? 'read-draft' : 'experimental',
+        requiresApproval: experimental, ...(readOnly ? { readOnly: true } : {}) };
+    }
     if (operation === 'accounts') {
       object(params, []);
       return (await visibleAccounts()).map(a => ({ id: a.id, name: a.name, identities: a.identities.map(i => ({ id: i.id, email: i.email })) }));
@@ -52,7 +66,8 @@ export async function startExtension(api, { readOnly = false } = {}) {
         if (depth > 20) throw fault('TOO_LARGE');
         for (const folder of items || []) {
           if (folders.length >= 500) throw fault('TOO_LARGE');
-          folders.push({ id: folder.id, name: folder.name, accountId: account.id }); walk(folder.subFolders, depth + 1);
+          folders.push({ id: folder.id, name: folder.name, accountId: account.id, specialUse: folder.specialUse ?? [] });
+          walk(folder.subFolders, depth + 1);
         }
       }
       walk(account.rootFolder?.subFolders ?? account.folders); await allowed(params.accountId, 'read'); return folders;
@@ -84,19 +99,18 @@ export async function startExtension(api, { readOnly = false } = {}) {
     if (operation === 'read') {
       object(params, ['messageId', 'maxBody']); integer(params.messageId, 1, Number.MAX_SAFE_INTEGER);
       const max = integer(params.maxBody ?? 16000, 1, 64000);
-      const msg = await api.messages.get(params.messageId); await allowed(msg.folder?.accountId, 'read');
+      const msg = await readableMessage(params.messageId);
       // No messages.update, UI message opening or automatic decryption. This may still download/cache MIME.
       const full = await api.messages.getFull(params.messageId, { decrypt: false });
-      const current = await api.messages.get(params.messageId);
-      if (!msg.folder?.accountId || current.folder?.accountId !== msg.folder.accountId || current.folder?.id !== msg.folder.id) throw fault('FORBIDDEN');
-      await allowed(current.folder.accountId, 'read');
+      const current = await readableMessage(params.messageId);
+      if (current.folder.accountId !== msg.folder.accountId || current.folder.id !== msg.folder.id) throw fault('FORBIDDEN');
       return { ...header(current), ...bodyText(full, max) };
     }
     throw fault('FORBIDDEN');
   }
   api.runtime.onMessage.addListener((message, sender) => {
     if (sender.id !== api.runtime.id || sender.frameId > 0) return Promise.resolve(failure('FORBIDDEN'));
-    if (mail && sender.url === api.runtime.getURL('review/review.html')) return run(() => mail.review(message));
+    if (experimental && sender.url === api.runtime.getURL('review/review.html')) return run(() => mail.review(message));
     if (sender.url === api.runtime.getURL('options/options.html')) {
       return (async () => {
         if (message.type === 'configure') {

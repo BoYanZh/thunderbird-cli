@@ -1,14 +1,21 @@
 const status = document.querySelector('#status'), list = document.querySelector('#accounts');
 const save = document.querySelector('#save'), connect = document.querySelector('#connect');
-const readOnly = !messenger.runtime.getManifest().permissions.includes('compose');
+const permissions = messenger.runtime.getManifest().permissions;
+const experimental = permissions.includes('compose.send');
+const readOnly = !experimental && !permissions.includes('messagesImport');
 const selectAll = document.querySelector('#select-all');
 selectAll.hidden = !readOnly;
 selectAll.addEventListener('click', event => {
   if (readOnly && event.isTrusted) for (const { input } of inputs) input.checked = true;
 });
-const capabilities = readOnly ? [['read', 'Read']] : [['read', 'Read'], ['draft', 'Save draft'], ['send', 'Submit for send review']];
+const capabilities = [['read', 'Read']];
+if (!readOnly) capabilities.push(['draft', 'Save draft']);
+if (experimental) capabilities.push(['send', 'Submit for send review']);
 if (readOnly) document.querySelector('#permissions-note').textContent = 'Choose which accounts the local CLI may read. Grants persist and only apply to the accounts you select now. Anyone with access to the local CLI credential can read from those accounts.';
-else document.querySelector('#review-link').hidden = false;
+else if (experimental) {
+  document.querySelector('#permissions-note').textContent += ' Experimental edition: Thunderbird chooses where to save drafts.';
+  document.querySelector('#review-link').hidden = false;
+} else document.querySelector('#permissions-note').textContent = 'Nothing is allowed until you grant it below. The CLI can read or save drafts only with the corresponding grant. Drafts go to a selected Drafts folder in the same account and may sync to its server. This edition cannot send.';
 let inputs = [];
 async function rpc(message) {
   const result = await messenger.runtime.sendMessage(message);

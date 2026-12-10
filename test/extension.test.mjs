@@ -54,6 +54,18 @@ test('only the trusted options page can grant account access and reads preserve 
   assert.equal((await tb.request('read', { messageId: 7 })).code, 'FORBIDDEN');
 });
 
+test('a missing message and a message outside the read grant return the same error', async () => {
+  const tb = thunderbird(); await startExtension(tb.api);
+  await tb.ui({ type: 'configure', policy: { b: { read: true } } }, tb.api.runtime.getURL('options/options.html'));
+  let bodyLookups = 0;
+  tb.api.messages.getFull = async () => { bodyLookups++; return {}; };
+  const denied = await tb.request('read', { messageId: 7 });
+  const missing = await tb.request('read', { messageId: 8 });
+  assert.equal(denied.code, 'FORBIDDEN');
+  assert.deepEqual({ ok: missing.ok, code: missing.code, error: missing.error }, { ok: denied.ok, code: denied.code, error: denied.error });
+  assert.equal(bodyLookups, 0);
+});
+
 test('send requests require trusted review of immutable content and duplicate approval cannot resend', async () => {
   const tb = thunderbird(); await startExtension(tb.api);
   await tb.ui({ type: 'configure', policy }, tb.api.runtime.getURL('options/options.html'));
@@ -90,6 +102,33 @@ test('uncertain sends survive restart and cannot be approved or submitted again'
   assert.equal(tb.delivered.length, 1);
 });
 
+test('stable drafts import only into an explicit Drafts folder in the granted sender account', async () => {
+  const tb = thunderbird();
+  delete tb.api.compose;
+  delete tb.api.tabs;
+  await startExtension(tb.api, { draftOnly: true });
+  const options = tb.api.runtime.getURL('options/options.html');
+  const config = p => tb.ui({ type: 'configure', policy: p }, options);
+  assert.equal((await config({ a: { draft: true, send: true } })).code, 'INVALID_ARGS');
+  assert.equal((await config({ a: { draft: true }, b: { draft: true } })).ok, true);
+  const params = { requestId: 'stable-draft-001', message: outgoing };
+  assert.equal((await tb.request('draft', params)).code, 'INVALID_ARGS');
+  for (const folderId of ['drafts-b', 'virtual-a', 'inbox-a', 'missing']) {
+    assert.equal((await tb.request('draft', { ...params, folderId })).code, 'FORBIDDEN');
+  }
+  assert.equal(tb.drafts.length, 0);
+  assert.equal((await tb.request('send', params)).code, 'FORBIDDEN');
+  assert.equal((await tb.ui({ type: 'pending' })).code, 'FORBIDDEN');
+  const valid = { ...params, folderId: 'drafts-a' };
+  assert.equal((await tb.request('draft', valid)).data.state, 'drafted');
+  await startExtension(tb.api, { draftOnly: true });
+  assert.equal((await tb.request('draft', valid)).data.state, 'drafted');
+  assert.equal((await tb.request('request-status', { requestId: params.requestId })).data.state, 'drafted');
+  assert.equal(tb.drafts.length, 1);
+  assert.equal(tb.drafts[0].folder.id, 'drafts-a');
+  assert.match(tb.drafts[0].text, /\r\nSubject: =\?UTF-8\?B\?U3ludGhldGljIG91dGJvdW5k\?=\r\n/);
+});
+
 test('draft permission saves one draft without sending and never grants send permission', async () => {
   const tb = thunderbird(); await startExtension(tb.api);
   await tb.ui({ type: 'configure', policy: { a: { draft: true } } }, tb.api.runtime.getURL('options/options.html'));
@@ -100,6 +139,26 @@ test('draft permission saves one draft without sending and never grants send per
   assert.equal(tb.drafts.length, 1);
   assert.equal(tb.delivered.length, 0);
   assert.equal((await tb.request('send', { ...params, requestId: 'outbound-003' })).code, 'FORBIDDEN');
+});
+
+test('a saved draft with a lost final ledger write remains uncertain and is not imported again', async () => {
+  const tb = thunderbird(); await startExtension(tb.api, { draftOnly: true });
+  const options = tb.api.runtime.getURL('options/options.html');
+  await tb.ui({ type: 'configure', policy: { a: { draft: true } } }, options);
+  const params = { requestId: 'stable-draft-uncertain', message: outgoing, folderId: 'drafts-a' };
+  const save = tb.api.storage.local.set, importMessage = tb.api.messages.import;
+  tb.api.messages.import = async (...args) => {
+    const result = await importMessage(...args);
+    tb.api.storage.local.set = async () => { throw new Error('Storage unavailable after import'); };
+    return result;
+  };
+  assert.equal((await tb.request('draft', params)).data.state, 'uncertain');
+  tb.api.storage.local.set = save;
+  await startExtension(tb.api, { draftOnly: true });
+  assert.equal((await tb.request('request-status', { requestId: params.requestId })).data.state, 'uncertain');
+  assert.equal((await tb.request('draft', params)).data.state, 'uncertain');
+  assert.equal((await tb.request('draft', { ...params, folderId: 'drafts-b' })).code, 'CONFLICT');
+  assert.equal(tb.drafts.length, 1);
 });
 
 test('trusted rejection is durable and cannot later be approved', async () => {

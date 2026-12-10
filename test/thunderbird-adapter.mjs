@@ -20,8 +20,21 @@ export function thunderbird() {
       set: async values => { stored = { ...stored, ...structuredClone(values) }; }
     } },
     accounts: { list: async () => structuredClone(accounts) },
-    folders: { get: async id => { if (id !== 'inbox-a') throw new Error(); return structuredClone(mail.folder); } },
+    folders: {
+      get: async id => {
+        if (id === 'inbox-a') return structuredClone(mail.folder);
+        if (id === 'drafts-a' || id === 'drafts-b') return { id, accountId: id.at(-1), specialUse: ['drafts'], isVirtual: false, isRoot: false };
+        if (id === 'virtual-a') return { id, accountId: 'a', specialUse: ['drafts'], isVirtual: true };
+        throw new Error('Folder not found');
+      },
+      getFolderCapabilities: async () => ({ canAddMessages: true })
+    },
     messages: {
+      import: async (file, destination) => {
+        const id = 21 + drafts.length;
+        drafts.push({ text: await file.text(), folder: structuredClone(destination) });
+        return { id, folder: structuredClone(destination) };
+      },
       get: async id => { if (id !== 7) throw new Error(); return structuredClone(mail); },
       getFull: async () => ({ parts: [{ contentType: 'text/plain', body: 'Synthetic body' }] }),
       query: async query => ({ messages: query.unread && mail.read ? [] : [structuredClone(mail)] }),

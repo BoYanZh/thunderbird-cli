@@ -1,0 +1,44 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  test-and-package:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Test
+        run: npm test
+
+      - name: Build stable XPI
+        run: npm run build
+
+      - name: Build read-only XPI
+        run: ./scripts/build.ps1 -ReadOnly
+
+      - name: Build experimental XPI
+        run: ./scripts/build.ps1 -Experimental
+
+      - name: Verify XPI packaging
+        run: ./scripts/verify-build.ps1
