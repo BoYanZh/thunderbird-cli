@@ -1,11 +1,12 @@
 # Thunderbird CLI
 
-Read selected Thunderbird accounts and save plain-text drafts from a local Windows CLI. The stable add-on cannot send mail. Thunderbird must be running; the CLI connects through a mutually authenticated TLS bridge on loopback, not directly to a mail server.
+Read selected Thunderbird accounts and save plain-text drafts from a local CLI on Windows or Debian. The stable add-on cannot send mail. Thunderbird must be running on the same machine as `tb`; the CLI uses a mutually authenticated TLS bridge on loopback, not a direct mail-server connection.
 
 ## Requirements and builds
 
-- Windows, Node.js 22 or newer, and PowerShell 7 (`pwsh`). No npm dependencies.
-- Thunderbird 140 or newer (manifest minimum). See [verification](#verification) for tested versions and account types.
+- **Windows:** Node.js 22 or newer and PowerShell 7 (`pwsh`).
+- **Debian 13 (trixie):** Node.js 22 or newer, OpenSSL 3, and the native `thunderbird` package. No PowerShell or Windows host needed at runtime.
+- **Both:** Thunderbird 140 or newer (manifest minimum); no npm dependencies. See [verification](#verification) for tested versions and account types.
 
 | Edition (`tb status`) | Build command | Add-on | Capabilities |
 | --- | --- | --- | --- |
@@ -13,7 +14,7 @@ Read selected Thunderbird accounts and save plain-text drafts from a local Windo
 | `read-only` | `pwsh -NoProfile -File .\scripts\build.ps1 -ReadOnly` | `dist/thunderbird-cli-readonly.xpi` | List/read only |
 | `experimental` | `pwsh -NoProfile -File .\scripts\build.ps1 -Experimental` | `dist/thunderbird-cli-experimental.xpi` | Legacy compose-based drafts and human-reviewed sending; not part of the stable release |
 
-All three builds share an add-on ID. Install only one edition and run only one profile with this bridge per Windows user. The checkout's `extension/manifest.json` is a build input for the **experimental** edition, not a stable installer. The XPIs are unsigned and are not distributed via addons.thunderbird.net.
+Install only one edition (they share an add-on ID) and run only one Thunderbird profile with this bridge per OS user. The checkout's `extension/manifest.json` is a build input for the **experimental** edition, not a stable installer. The XPIs are unsigned, platform-independent and are not distributed via addons.thunderbird.net. Use the prebuilt XPIs from the matching [GitHub Release](https://github.com/BoYanZh/thunderbird-cli/releases); the build commands above require PowerShell 7, but Debian installation does not.
 
 ## Install on Windows
 
@@ -30,6 +31,10 @@ All three builds share an add-on ID. Install only one edition and run only one p
 **Upgrading:** If an older host is already registered at a trusted checkout path, keep that path and reuse the local credentials; don't rerun setup over them. Close Thunderbird before replacing the host files, then start it and install the chosen XPI. Switching editions does not migrate grants or request ledgers. Resolve outstanding writes in the old edition first; do not retry them in the new one. Reopen settings and grant only what you need. An old add-on without an `edition` field and with `requiresApproval: true` uses the experimental workflow.
 
 **Disconnecting:** Disable the add-on or close Thunderbird. Before removing registration, verify that `HKCU\Software\Mozilla\NativeMessagingHosts\org.thunderbird_cli.host` points to this installation; remove only that key and its dedicated credential directory if no longer needed. Credentials last about one year. To rotate them, stop the host, provision a new directory, and deliberately update the registration. No automatic rotation.
+
+## Install on Debian
+
+See [headless Debian setup](DEBIAN.md) for the release tarball, per-user native host registration, first-time graphical setup and unattended operation. Thunderbird and the CLI both run on Debian; no Windows machine is needed.
 
 ## Read mail
 
@@ -76,8 +81,11 @@ The experimental build is for a disposable profile and controlled testing. It us
 
 ## Verification
 
-`npm test` exercises the CLI, real local mTLS transport, and a synthetic Thunderbird adapter. Windows CI runs the suite on Node.js 22 and 24 and checks the permissions and contents of all three XPIs. It does not connect to a mailbox.
+`npm test` exercises the CLI, real local mTLS transport, and a synthetic Thunderbird adapter. Windows CI runs it on Node.js 22 and 24 and verifies the permissions and contents of all three XPIs. Debian CI also installs the npm tarball and runs the stable XPI in native Thunderbird without a display or external networking.
 
-The stable XPI was smoke-tested on Windows with Thunderbird 161.0 in an offline, disposable profile: synthetic POP and Local Folders accounts, explicit same-account draft import, rejection of other destinations, Unicode read-back and edit, and no duplicate after restart with the same request ID. This is not an IMAP sync, SMTP delivery, or Thunderbird 140 integration test. Try a synthetic draft on your own setup before relying on it.
+- **Debian:** Tested on Debian 13.8 with Node.js 22.24.0, OpenSSL 3.5.10 and native Thunderbird 153.9.0esr. The offline, disposable profile uses synthetic POP and Local Folders accounts. It verifies native host discovery, empty default grants, reading without marking mail read, Unicode draft import and read-back, rejection of other destinations, and persisted grants and deduplication after restart.
+- **Windows:** The stable XPI was smoke-tested on Thunderbird 161.0 with an offline, disposable profile using synthetic POP and Local Folders accounts: explicit same-account drafts, rejection of other destinations, Unicode read-back and edit, and no duplicate after restart with the same request ID.
+
+These tests do not verify live IMAP sync, OAuth setup, SMTP delivery, systemd boot, or Thunderbird 140 integration. Try a synthetic draft on your own setup before relying on it.
 
 See [security model](SECURITY.md) and [upstream provenance](UPSTREAM.md).

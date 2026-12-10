@@ -8,7 +8,7 @@ import { fault, readBounded } from '../host/common.mjs';
 import { outgoingMessage, requestId } from '../extension/schema.mjs';
 
 const commands = {
-  help: [], setup: ['--port'], status: [], accounts: [], folders: ['--account'],
+  help: [], setup: ['--port'], 'register-host': [], status: [], accounts: [], folders: ['--account'],
   list: ['--account', '--folder', '--unread', '--limit'], read: ['--message', '--max-body'],
   draft: ['--file', '--folder', '--request-id'], send: ['--file', '--request-id'], 'request-status': ['--request-id']
 };
@@ -21,17 +21,28 @@ try {
     if (!['--home', ...commands[command]].includes(args[i]) || !args[i + 1] || options[args[i]] !== undefined) throw fault('USAGE', 'Invalid options');
     options[args[i]] = args[i + 1];
   }
-  const home = resolve(options['--home'] || process.env.TB_HOME || join(process.env.LOCALAPPDATA || homedir(), 'thunderbird-cli'));
+  const platform = process.platform;
+  const defaultHome = platform === 'linux' ? join(homedir(), '.thunderbird-cli') : join(process.env.LOCALAPPDATA || homedir(), 'thunderbird-cli');
+  const home = resolve(options['--home'] || process.env.TB_HOME || defaultHome);
   let result;
   if (command === 'setup') {
-    if (process.platform !== 'win32') throw fault('UNSUPPORTED', 'Setup currently supports Windows only');
     const port = options['--port'] || '17700';
     if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw fault('USAGE', 'Invalid port');
-    const script = fileURLToPath(new URL('../scripts/setup.ps1', import.meta.url));
     const host = fileURLToPath(new URL('../host/main.mjs', import.meta.url));
-    const setup = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', script, '-HomePath', home, '-Port', port, '-NodePath', process.execPath, '-HostPath', host], { encoding: 'utf8', timeout: 30000 });
-    if (setup.status !== 0) throw fault('SETUP_FAILED', 'Setup failed; requires a new directory, supported paths, and PowerShell 7');
+    if (platform === 'linux') {
+      const { setupLinux } = await import('./setup-linux.mjs');
+      await setupLinux(home, Number(port), host);
+    } else if (platform === 'win32') {
+      const script = fileURLToPath(new URL('../scripts/setup.ps1', import.meta.url));
+      const setup = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', script, '-HomePath', home, '-Port', port, '-NodePath', process.execPath, '-HostPath', host], { encoding: 'utf8', timeout: 30000 });
+      if (setup.status !== 0) throw fault('SETUP_FAILED', 'Setup failed; requires a new directory, supported paths, and PowerShell 7');
+    } else throw fault('UNSUPPORTED', 'Setup supports Windows and Linux');
     result = { ok: true, data: { home, registered: false, installed: false } };
+  } else if (command === 'register-host') {
+    if (platform !== 'linux') throw fault('UNSUPPORTED', 'On Windows, use scripts/register-host.ps1');
+    const { registerLinux } = await import('./setup-linux.mjs');
+    const manifest = await registerLinux(home);
+    result = { ok: true, data: { home, registered: true, manifest } };
   } else if (command === 'help') {
     result = { ok: true, data: { commands, note: 'All output is JSON. For a stable draft, pass --folder with a Drafts folder ID from the same account. send is experimental only and queues human review; it never approves. Use stable --request-id and query request-status before retrying. See README.md.' } };
   } else {

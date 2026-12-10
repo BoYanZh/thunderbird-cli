@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const cli = join(root, 'cli/main.mjs');
 export async function fixture(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'tb-test-'));
+  const dir = await mkdtemp(join(tmpdir(), process.platform === 'linux' ? "tb-test-' isolated-" : 'tb-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
@@ -32,8 +32,9 @@ export function frame(value) {
   return Buffer.concat([length, json]);
 }
 export async function host(t, home, respond = req => ({ id: req.id, ok: true, data: { status: 'synthetic-ready' } })) {
-  const child = spawn(process.execPath, [join(root, 'host/main.mjs'), '--home', home,
-    join(home, 'native-host.json'), 'tb@local.invalid']);
+  const manifest = join(home, 'native-host.json');
+  const child = process.platform === 'linux' ? spawn(join(home, 'native-host.sh'), [manifest, 'tb@local.invalid']) :
+    spawn(process.execPath, [join(root, 'host/main.mjs'), '--home', home, manifest, 'tb@local.invalid']);
   t.after(async () => {
     if (child.exitCode === null) {
       const closed = new Promise(resolve => child.once('close', resolve));

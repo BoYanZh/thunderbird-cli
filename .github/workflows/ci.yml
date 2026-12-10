@@ -42,3 +42,50 @@ jobs:
 
       - name: Verify XPI packaging
         run: ./scripts/verify-build.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.node == '22'
+        with:
+          name: release-xpis
+          path: |
+            dist/thunderbird-cli.xpi
+            dist/thunderbird-cli-readonly.xpi
+          if-no-files-found: error
+
+  debian:
+    runs-on: ubuntu-24.04
+    needs: test-and-package
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-xpis
+          path: dist
+      - name: Build Debian test image
+        run: docker build -t tb-debian-ci -f test/debian.Dockerfile test
+      - name: Test and smoke-test native Debian Thunderbird without external network
+        run: |
+          docker run --name tb-debian-ci --network none -v "$PWD:/project:ro" tb-debian-ci sh -euc '
+            cat /etc/debian_version
+            node --version
+            thunderbird --version
+            openssl version
+            npm test
+            npm pack --ignore-scripts --pack-destination /tmp
+            npm install --offline --global --ignore-scripts --prefix /tmp/tb-bin /tmp/thunderbird-cli-*.tgz
+            PATH="/tmp/tb-bin/bin:$PATH" tb help
+            TB_TEST_CLI=/tmp/tb-bin/bin/tb node test/debian-smoke.mjs dist/thunderbird-cli.xpi
+          '
+          mkdir release-package
+          docker cp tb-debian-ci:/tmp/thunderbird-cli-$(node -p 'require("./package.json").version').tgz release-package/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cli-package
+          path: release-package/thunderbird-cli-*.tgz
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Thunderbird CLI",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Account-scoped local CLI with human review for outbound mail.",
   "browser_specific_settings": {
     "gecko": { "id": "tb@local.invalid", "strict_min_version": "140.0" }

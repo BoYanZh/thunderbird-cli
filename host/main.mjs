@@ -2,6 +2,7 @@
 import { createServer } from 'node:https';
 import { randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
+import { realpath } from 'node:fs/promises';
 import { credentials, encodeFrame, MAX_FRAME, MAX_REQUEST, EXTENSION_ID } from './common.mjs';
 
 const pending = new Map();
@@ -33,7 +34,10 @@ function answer(res, status, value) {
 }
 try {
   const args = process.argv.slice(2);
-  if (args.length !== 4 || args[0] !== '--home' || args[3] !== EXTENSION_ID || resolve(args[2]) !== resolve(join(args[1], 'native-host.json'))) throw new Error('Invalid native launch');
+  if (args.length !== 4 || args[0] !== '--home' || args[3] !== EXTENSION_ID) throw new Error('Invalid native launch');
+  const manifest = join(args[1], 'native-host.json');
+  const canonical = process.platform === 'linux' ? realpath : resolve;
+  if (await canonical(args[2]) !== await canonical(manifest)) throw new Error('Invalid native launch');
   // argv is a consistency check, NOT authentication. Thunderbird enforces allowed_extensions.
   const tls = await credentials(args[1], 'server');
   server = createServer({ ...tls, requestCert: true, rejectUnauthorized: true, maxHeaderSize: 8192, handshakeTimeout: 5000 }, (req, res) => {
