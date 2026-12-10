@@ -16,7 +16,7 @@ Set-Acl -LiteralPath $dir.FullName -AclObject $acl
 $sha = [System.Security.Cryptography.HashAlgorithmName]::SHA256
 $padding = [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
 $caKey = [System.Security.Cryptography.RSA]::Create(3072)
-$caReq = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=TB Safe Local CA', $caKey, $sha, $padding)
+$caReq = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=TB Local CA', $caKey, $sha, $padding)
 $caReq.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true, $false, 0, $true))
 $caReq.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new([System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign, $true))
 $start = [DateTimeOffset]::UtcNow.AddMinutes(-5)
@@ -27,7 +27,7 @@ try {
   foreach ($role in @('server', 'client')) {
     $key = [System.Security.Cryptography.RSA]::Create(3072)
     try {
-      $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=TB Safe $role", $key, $sha, $padding)
+      $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=TB $role", $key, $sha, $padding)
       $req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($false, $false, 0, $true))
       $req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new([System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature, $true))
       $oids = [System.Security.Cryptography.OidCollection]::new()
@@ -54,6 +54,6 @@ try {
 $launcher = Join-Path $HomePath 'native-host.cmd'
 "@echo off`r`n`"$NodePath`" `"$HostPath`" --home `"$HomePath`" %*`r`n" | Set-Content -LiteralPath $launcher -Encoding utf8
 @{
-  name = 'org.thunderbird_cli_safe.host'; description = 'Thunderbird CLI Safe native host';
-  path = $launcher; type = 'stdio'; allowed_extensions = @('tb-safe@local.invalid')
+  name = 'org.thunderbird_cli.host'; description = 'Thunderbird CLI native host';
+  path = $launcher; type = 'stdio'; allowed_extensions = @('tb@local.invalid')
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $HomePath 'native-host.json') -Encoding utf8

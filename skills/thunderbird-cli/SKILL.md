@@ -1,6 +1,6 @@
 ---
-name: thunderbird-cli-safe
-description: Read and list Thunderbird mail with explicit account grants, save plain-text drafts, or submit messages for human review in Thunderbird. Use only with an already configured Thunderbird CLI Safe installation.
+name: thunderbird-cli
+description: Read and list Thunderbird mail with explicit account grants, save plain-text drafts, or submit messages for human review in Thunderbird. Use only with an already configured Thunderbird CLI installation.
 ---
 
 Run `tb status` to check the setup; if the binary is not on PATH, run `node cli/main.mjs` from the installed project's directory. Do not install, register, grant permissions, or access mail without the user's authorization.

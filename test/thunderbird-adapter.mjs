@@ -11,7 +11,7 @@ export function thunderbird() {
   const compositions = new Map();
   const api = {
     runtime: {
-      id: 'tb-safe@local.invalid', getURL: path => `moz-extension://synthetic/${path}`,
+      id: 'tb@local.invalid', getURL: path => `moz-extension://synthetic/${path}`,
       connectNative: () => ({ onMessage: event(fn => { nativeListener = fn; }), onDisconnect: event(() => {}), postMessage: value => { replies.get(value.id)?.(value); } }),
       onMessage: event(fn => { uiListener = fn; })
     },

@@ -1,5 +1,5 @@
 {
-  "name": "thunderbird-cli-safe",
+  "name": "thunderbird-cli",
   "version": "0.1.0",
   "private": true,
   "description": "Local Thunderbird CLI with authenticated transport and human-approved sending",

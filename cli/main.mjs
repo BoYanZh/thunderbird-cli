@@ -21,7 +21,7 @@ try {
     if (!['--home', ...commands[command]].includes(args[i]) || !args[i + 1] || options[args[i]] !== undefined) throw fault('USAGE', 'Invalid options');
     options[args[i]] = args[i + 1];
   }
-  const home = resolve(options['--home'] || process.env.TB_SAFE_HOME || join(process.env.LOCALAPPDATA || homedir(), 'thunderbird-cli-safe'));
+  const home = resolve(options['--home'] || process.env.TB_HOME || join(process.env.LOCALAPPDATA || homedir(), 'thunderbird-cli'));
   let result;
   if (command === 'setup') {
     if (process.platform !== 'win32') throw fault('UNSUPPORTED', 'Setup currently supports Windows only');

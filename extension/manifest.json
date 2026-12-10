@@ -1,10 +1,10 @@
 {
   "manifest_version": 2,
-  "name": "Thunderbird CLI Safe",
+  "name": "Thunderbird CLI",
   "version": "0.1.0",
   "description": "Account-scoped local CLI with human review for outbound mail.",
   "browser_specific_settings": {
-    "gecko": { "id": "tb-safe@local.invalid", "strict_min_version": "140.0" }
+    "gecko": { "id": "tb@local.invalid", "strict_min_version": "140.0" }
   },
   "permissions": ["accountsRead", "messagesRead", "compose", "compose.save", "compose.send", "nativeMessaging", "storage"],
   "background": { "scripts": ["background.mjs"], "type": "module" },

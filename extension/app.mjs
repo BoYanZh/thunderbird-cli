@@ -119,7 +119,7 @@ export async function startExtension(api, { readOnly = false } = {}) {
   function connect() {
     if (port) return;
     try {
-      const current = api.runtime.connectNative('org.thunderbird_cli_safe.host');
+      const current = api.runtime.connectNative('org.thunderbird_cli.host');
       port = current;
       current.onDisconnect.addListener(() => { if (port === current) { port = null; ready = false; } });
       current.onMessage.addListener(async request => {

@@ -4,13 +4,13 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $extension = Join-Path $root 'extension'
 $dist = Join-Path $root 'dist'
-$artifact = Join-Path $dist ($ReadOnly ? 'thunderbird-cli-safe-readonly.xpi' : 'thunderbird-cli-safe.xpi')
+$artifact = Join-Path $dist ($ReadOnly ? 'thunderbird-cli-readonly.xpi' : 'thunderbird-cli.xpi')
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $extension 'manifest.json') | ConvertFrom-Json
-if ($manifest.browser_specific_settings.gecko.id -ne 'tb-safe@local.invalid') { throw 'Wrong extension ID' }
+if ($manifest.browser_specific_settings.gecko.id -ne 'tb@local.invalid') { throw 'Wrong extension ID' }
 if (-not (Test-Path -LiteralPath $dist -PathType Container)) { $null = New-Item -ItemType Directory -Path $dist }
 $files = @('manifest.json', 'app.mjs', 'schema.mjs', 'ui.css', 'options/options.html', 'options/options.mjs')
 if ($ReadOnly) {
-  $manifest.name = 'Thunderbird CLI Safe (Read Only)'
+  $manifest.name = 'Thunderbird CLI (Read Only)'
   $manifest.description = 'Local read-only CLI for explicitly selected Thunderbird accounts.'
   $manifest.permissions = @('accountsRead', 'messagesRead', 'nativeMessaging', 'storage')
   $manifest.background.scripts = @('background-readonly.mjs')

@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 export const MAX_FRAME = 900 * 1024;
 export const MAX_REQUEST = 512 * 1024;
-export const EXTENSION_ID = 'tb-safe@local.invalid';
+export const EXTENSION_ID = 'tb@local.invalid';
 export const fault = (code, message = code) => Object.assign(new Error(message), { code });
 export async function readBounded(path, max) {
   if ((await stat(path)).size > max) throw fault('TOO_LARGE');
