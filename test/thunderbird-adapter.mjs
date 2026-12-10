@@ -1,0 +1,56 @@
+// Only the Thunderbird platform is substituted. Application modules are never mocked.
+export function thunderbird() {
+  let stored = {};
+  const replies = new Map();
+  let nativeListener, uiListener;
+  const event = callback => ({ addListener: fn => callback(fn) });
+  const delivered = [], drafts = [];
+  const mail = { id: 7, subject: 'Synthetic subject', author: 'sender@example.invalid', recipients: ['reader@example.invalid'], date: new Date('2026-01-01'), read: false, folder: { id: 'inbox-a', accountId: 'a' } };
+  const accounts = [ { id: 'a', name: 'Synthetic A', identities: [{ id: 'identity-a', email: 'reader@example.invalid' }], folders: [{ id: 'inbox-a', accountId: 'a', name: 'Inbox', subFolders: [] }] }, { id: 'b', name: 'Synthetic B', identities: [{ id: 'identity-b', email: 'other@example.invalid' }], folders: [] } ];
+  let composeId = 0, beforeSend = async () => ({}), removed = () => {};
+  const compositions = new Map();
+  const api = {
+    runtime: {
+      id: 'tb-safe@local.invalid', getURL: path => `moz-extension://synthetic/${path}`,
+      connectNative: () => ({ onMessage: event(fn => { nativeListener = fn; }), onDisconnect: event(() => {}), postMessage: value => { replies.get(value.id)?.(value); } }),
+      onMessage: event(fn => { uiListener = fn; })
+    },
+    storage: { local: {
+      get: async key => ({ [key]: structuredClone(stored[key]) }),
+      set: async values => { stored = { ...stored, ...structuredClone(values) }; }
+    } },
+    accounts: { list: async () => structuredClone(accounts) },
+    folders: { get: async id => { if (id !== 'inbox-a') throw new Error(); return structuredClone(mail.folder); } },
+    messages: {
+      get: async id => { if (id !== 7) throw new Error(); return structuredClone(mail); },
+      getFull: async () => ({ parts: [{ contentType: 'text/plain', body: 'Synthetic body' }] }),
+      query: async query => ({ messages: query.unread && mail.read ? [] : [structuredClone(mail)] }),
+      list: async () => ({ messages: [structuredClone(mail)] }),
+      continueList: async () => ({ messages: [] }), abortList: async () => {}
+    },
+    compose: {
+      beginNew: async details => { const id = ++composeId; compositions.set(id, structuredClone(details)); return { id }; },
+      getComposeDetails: async id => structuredClone(compositions.get(id)),
+      listAttachments: async () => [],
+      onBeforeSend: event(fn => { beforeSend = fn; }),
+      sendMessage: async id => {
+        if ((await beforeSend({ id }, structuredClone(compositions.get(id))))?.cancel) throw new Error('Cancelled');
+        delivered.push(structuredClone(compositions.get(id))); return { mode: 'sendNow' };
+      },
+      saveMessage: async id => { drafts.push(structuredClone(compositions.get(id))); return { messages: [{ id: 21 }] }; }
+    },
+    tabs: { onRemoved: event(fn => { removed = fn; }), remove: async id => { compositions.delete(id); removed(id); }, create: async () => ({ id: 99 }) }
+  };
+  let counter = 0;
+  return { api, delivered, drafts, compositions,
+    async request(operation, params = {}) {
+      const id = `request-${++counter}`;
+      return new Promise(resolve => { replies.set(id, value => { replies.delete(id); resolve(value); }); nativeListener({ id, operation, params }); });
+    },
+    ui(message, url = api.runtime.getURL('review/review.html')) {
+      return uiListener(message, { id: api.runtime.id, url, frameId: 0 });
+    }
+  };
+}
+export const policy = { a: { read: true, draft: true, send: true } };
+export const outgoing = { accountId: 'a', identityId: 'identity-a', to: ['recipient@example.invalid'], cc: [], bcc: [], subject: 'Synthetic outbound', body: 'Approved synthetic content' };

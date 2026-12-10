@@ -1,0 +1,14 @@
+{
+  "name": "thunderbird-cli-safe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Thunderbird CLI with authenticated transport and human-approved sending",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "bin": { "tb-safe": "cli/main.mjs" },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "build": "pwsh -NoProfile -NonInteractive -File scripts/build.ps1"
+  }
+}
