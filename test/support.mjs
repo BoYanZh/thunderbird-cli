@@ -18,12 +18,16 @@ export async function fixture(t) {
   if (setup.status !== 0) throw new Error(`setup failed: ${setup.stdout} ${setup.stderr}`);
   return { home, port, cert: name => readFile(join(home, name)) };
 }
-export async function runCli(home, ...args) {
+export async function runCliRaw(home, ...args) {
   const child = spawn(process.execPath, [cli, ...args, '--home', home]);
   let stdout = '', stderr = '';
-  child.stdout.on('data', chunk => { stdout += chunk; });
-  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
   const status = await new Promise(resolve => child.on('close', resolve));
+  return { status, stdout, stderr };
+}
+export async function runCli(home, ...args) {
+  const { status, stdout, stderr } = await runCliRaw(home, ...args);
   return { status, data: JSON.parse(stdout), stderr };
 }
 export function frame(value) {

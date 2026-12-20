@@ -3,6 +3,8 @@ export function thunderbird() {
   let stored = {};
   const replies = new Map();
   let nativeListener, uiListener;
+  const nativeLists = new Map();
+  let listId = 0;
   const event = callback => ({ addListener: fn => callback(fn) });
   const delivered = [], drafts = [];
   const mail = { id: 7, subject: 'Synthetic subject', author: 'sender@example.invalid', recipients: ['reader@example.invalid'], date: new Date('2026-01-01'), read: false, folder: { id: 'inbox-a', accountId: 'a' } };
@@ -12,6 +14,7 @@ export function thunderbird() {
   const api = {
     runtime: {
       id: 'tb@local.invalid', getURL: path => `moz-extension://synthetic/${path}`,
+      getManifest: () => ({ version: '1.2.0' }), getBrowserInfo: async () => ({ version: '153.0' }),
       connectNative: () => ({ onMessage: event(fn => { nativeListener = fn; }), onDisconnect: event(() => {}), postMessage: value => { replies.get(value.id)?.(value); } }),
       onMessage: event(fn => { uiListener = fn; })
     },
@@ -19,7 +22,7 @@ export function thunderbird() {
       get: async key => ({ [key]: structuredClone(stored[key]) }),
       set: async values => { stored = { ...stored, ...structuredClone(values) }; }
     } },
-    accounts: { list: async () => structuredClone(accounts) },
+    accounts: { list: async () => structuredClone(accounts), get: async id => structuredClone(accounts.find(a => a.id === id)) },
     folders: {
       get: async id => {
         if (id === 'inbox-a') return structuredClone(mail.folder);
@@ -37,9 +40,21 @@ export function thunderbird() {
       },
       get: async id => { if (id !== 7) throw new Error(); return structuredClone(mail); },
       getFull: async () => ({ parts: [{ contentType: 'text/plain', body: 'Synthetic body' }] }),
-      query: async query => ({ messages: query.unread && mail.read ? [] : [structuredClone(mail)] }),
-      list: async () => ({ messages: [structuredClone(mail)] }),
-      continueList: async () => ({ messages: [] }), abortList: async () => {}
+      query: async query => {
+        const page = { id: null, messages: query.folderId === mail.folder.id ? [structuredClone(mail)] : [] };
+        if (!query.returnMessageListId) return page;
+        const id = `list-${++listId}`;
+        nativeLists.set(id, page);
+        return id;
+      },
+      list: async () => ({ id: null, messages: [structuredClone(mail)] }),
+      continueList: async id => {
+        const page = nativeLists.get(id);
+        if (!page) throw new Error('List not found');
+        nativeLists.delete(id);
+        return page;
+      },
+      abortList: async () => {}
     },
     compose: {
       beginNew: async details => { const id = ++composeId; compositions.set(id, structuredClone(details)); return { id }; },

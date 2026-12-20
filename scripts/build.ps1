@@ -12,7 +12,7 @@ $artifact = Join-Path $dist "thunderbird-cli$suffix.xpi"
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $extension 'manifest.json') | ConvertFrom-Json
 if ($manifest.browser_specific_settings.gecko.id -ne 'tb@local.invalid') { throw 'Wrong extension ID' }
 if (-not (Test-Path -LiteralPath $dist -PathType Container)) { $null = New-Item -ItemType Directory -Path $dist }
-$files = @('manifest.json', 'app.mjs', 'schema.mjs', 'ui.css', 'options/options.html', 'options/options.mjs')
+$files = @('manifest.json', 'app.mjs', 'schema.mjs', 'queries.mjs', 'query-args.mjs', 'ui.css', 'options/options.html', 'options/options.mjs')
 if ($ReadOnly) {
   $manifest.name = 'Thunderbird CLI (Read Only)'
   $manifest.description = 'Local read-only CLI for explicitly selected Thunderbird accounts.'

@@ -60,7 +60,9 @@ export async function digest(value) {
 }
 export function header(msg) {
   return { id: msg.id, accountId: msg.folder?.accountId, folderId: msg.folder?.id,
-    date: msg.date, subject: String(msg.subject || '').slice(0, 1000), author: String(msg.author || '').slice(0, 1000), read: msg.read === true };
+    date: msg.date, subject: String(msg.subject || '').slice(0, 1000), author: String(msg.author || '').slice(0, 1000),
+    read: msg.read === true, starred: msg.flagged === true,
+    headerMessageId: typeof msg.headerMessageId === 'string' && msg.headerMessageId.length <= 512 ? msg.headerMessageId : null };
 }
 export function bodyText(tree, max) {
   let result = '', truncated = false, htmlOnly = false, visited = 0;

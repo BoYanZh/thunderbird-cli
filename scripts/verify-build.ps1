@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json).version
 $basePermissions = @('accountsRead', 'messagesRead', 'nativeMessaging', 'storage')
-$baseFiles = @('LICENSE', 'manifest.json', 'app.mjs', 'schema.mjs', 'ui.css', 'options/options.html', 'options/options.mjs')
+$baseFiles = @('LICENSE', 'manifest.json', 'app.mjs', 'schema.mjs', 'queries.mjs', 'query-args.mjs', 'ui.css', 'options/options.html', 'options/options.mjs')
 $editions = @(
   @{ File = 'thunderbird-cli.xpi'; Entry = 'background-draft.mjs'; ExtraPermissions = @('messagesImport'); ExtraFiles = @('drafts.mjs'); Review = $false },
   @{ File = 'thunderbird-cli-readonly.xpi'; Entry = 'background-readonly.mjs'; ExtraPermissions = @(); ExtraFiles = @(); Review = $false },

@@ -21,6 +21,16 @@ const email = 'sender@example.invalid';
 const incomingSubject = 'Debian smoke: unread fixture';
 const incomingBody = 'Synthetic local message, never downloaded.';
 const reqId = 'debian-smoke-draft-001';
+const retrievalSince = '2024-02-02', retrievalBefore = '2024-02-04';
+const retrievalFixtures = Array.from({ length: 135 }, (_, i) => {
+  // Unique hourly dates in shuffled insertion order, with matches exactly at both UTC cutoffs.
+  const hour = i * 37 % 135;
+  const marker = hour === 30 ? 'Subject control' : hour % 2 ? 'BoUnDaRy' : 'Boundary';
+  return { subject: `${marker} fixture ${hour}`, date: new Date(Date.UTC(2024, 1, 1, hour)).toISOString(),
+    from: hour === 30 ? 'boundary@example.invalid' : 'fixture@example.invalid' };
+});
+const siblingFixture = { subject: 'bOuNdArY sibling folder', date: '2024-02-03T00:30:00.000Z' };
+const foreignFixture = { ...siblingFixture, subject: 'Boundary foreign account' };
 
 async function freePort() {
   const server = createServer().listen(0, host);
@@ -127,7 +137,8 @@ async function smoke(root, xpi) {
     ['extensions.update.enabled', false], ['mail.shell.checkDefaultClient', false],
     ['mail.provider.enabled', false], ['browser.aboutwelcome.enabled', false],
     ['mailnews.start_page.enabled', false], ['network.manage-offline-status', false],
-    ['offline.startup_state', 2], ['datareporting.policy.dataSubmissionEnabled', false]
+    ['offline.startup_state', 2], ['datareporting.policy.dataSubmissionEnabled', false],
+    ['extensions.webextensions.messagesPerPage', 100] // Native pages must not align with the CLI's limit of 60.
   ].map(([key, value]) => `user_pref(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join('\n') + '\n', { mode: 0o600 });
 
   async function start() {
@@ -153,9 +164,11 @@ async function smoke(root, xpi) {
     const { capabilities } = await rpc.call('WebDriver:NewSession', { capabilities: { alwaysMatch: {} } });
     assert.equal(capabilities.browserName, 'thunderbird');
     assert.equal(capabilities['moz:profile'], profile, 'Refusing to automate a non-test profile');
-    assert.ok(parseInt(capabilities.browserVersion, 10) >= 140, `Thunderbird 140+ required, found ${capabilities.browserVersion}`);
+    const majorVersion = parseInt(capabilities.browserVersion, 10);
+    assert.ok(majorVersion >= 140, `Thunderbird 140+ required, found ${capabilities.browserVersion}`);
     await rpc.call('Marionette:SetContext', { value: 'chrome' });
     console.log(`Thunderbird ${capabilities.browserVersion} (${env.DISPLAY ? 'X11' : 'headless'})`);
+    return majorVersion;
   }
   async function chrome(fn, ...args) {
     return (await rpc.call('WebDriver:ExecuteScript', {
@@ -171,7 +184,7 @@ async function smoke(root, xpi) {
     assert.equal(code, 0, `Thunderbird did not quit cleanly (${signal})`);
     instance = undefined;
   }
-  async function status() {
+  async function status(majorVersion) {
     const result = await waitFor('native CLI connection', async () => {
       const response = await tbRaw('status');
       if (response.ok) return response.data.connected && response.data;
@@ -180,14 +193,17 @@ async function smoke(root, xpi) {
     });
     assert.equal(result.edition, 'read-draft', 'The smoke test requires the stable, non-sending XPI');
     assert.equal(result.requiresApproval, false);
+    assert.match(result.extensionVersion, /^\d+\.\d+\.\d+$/);
+    assert.equal(result.capabilities.retrieval, true);
+    assert.equal(result.capabilities.dateSort, majorVersion >= 148);
   }
 
   try {
     console.log('Provisioning disposable Linux native host');
     await tb('setup', '--port', String(bridgePort));
     await tb('register-host');
-    await start();
-    const { pop, local } = await chrome((address, subject, body) => {
+    const majorVersion = await start();
+    const { pop, local } = await chrome((address, incoming, batch, sibling, foreign) => {
       const { MailServices } = ChromeUtils.importESModule('resource:///modules/MailServices.sys.mjs');
       const manager = MailServices.accounts;
       let local;
@@ -205,17 +221,27 @@ async function smoke(root, xpi) {
         if (!root.containsChildNamed('Drafts')) root.createSubfolder('Drafts', null);
         root.getChildNamed('Drafts').setFlag(Ci.nsMsgFolderFlags.Drafts);
       }
-      server.rootFolder.createSubfolder('Smoke Inbox', null);
-      const inbox = server.rootFolder.getChildNamed('Smoke Inbox').QueryInterface(Ci.nsIMsgLocalMailFolder);
-      inbox.addMessage([
-        'From - Mon Jan 01 00:00:00 2024', 'X-Mozilla-Status: 0000', 'X-Mozilla-Status2: 00000000',
-        'Message-ID: <incoming@smoke.invalid>', 'From: fixture@example.invalid', `To: ${address}`,
-        'Date: Mon, 01 Jan 2024 00:00:00 +0000', `Subject: ${subject}`,
-        'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', '', body, ''
-      ].join('\r\n'));
+      function seed(root, name, messages) {
+        root.createSubfolder(name, null);
+        const folder = root.getChildNamed(name).QueryInterface(Ci.nsIMsgLocalMailFolder);
+        for (const { id, date, subject, body = 'Synthetic retrieval fixture.', from = 'fixture@example.invalid' } of messages) {
+          const stamp = new Date(date).toUTCString().replace('GMT', '+0000');
+          folder.addMessage([
+            'From - Mon Jan 01 00:00:00 2024', 'X-Mozilla-Status: 0000', 'X-Mozilla-Status2: 00000000',
+            `Message-ID: <${id}@smoke.invalid>`, `From: ${from}`, `To: ${address}`,
+            `Date: ${stamp}`, `Subject: ${subject}`, 'MIME-Version: 1.0',
+            'Content-Type: text/plain; charset=UTF-8', '', body, ''
+          ].join('\r\n'));
+        }
+      }
+      seed(server.rootFolder, 'Smoke Inbox', [incoming]);
+      seed(server.rootFolder, 'Smoke Retrieval', batch.map((message, i) => ({ ...message, id: `retrieval-${i}` })));
+      seed(server.rootFolder, 'Smoke Sibling', [{ ...sibling, id: 'retrieval-sibling' }]);
+      seed(local.rootFolder, 'Smoke Foreign', [{ ...foreign, id: 'retrieval-foreign' }]);
       Services.prefs.savePrefFile(null);
       return { pop: pop.key, local: manager.accounts.find(account => account.incomingServer.key === local.key).key };
-    }, email, incomingSubject, incomingBody);
+    }, email, { id: 'incoming', subject: incomingSubject, body: incomingBody, date: '2024-01-01T00:00:00.000Z' },
+    retrievalFixtures, siblingFixture, foreignFixture);
     assert.notEqual(pop, local);
 
     const installed = await chrome(async (path, id) => {
@@ -229,9 +255,10 @@ async function smoke(root, xpi) {
       return addon?.isActive && !addon.temporarilyInstalled;
     }, xpi, addonId);
     assert.equal(installed, true, 'Expected a persistent installation of the stable XPI');
-    await status();
+    await status(majorVersion);
     assert.deepEqual(await tb('accounts'), [], 'New profile must have no grants');
     await reject('folders', 'FORBIDDEN', '--account', pop);
+    await reject('search', 'FORBIDDEN', '--account', pop, '--subject', 'boundary');
 
     // Seed the synthetic permission grants, not the ledger. This smoke tests
     // the native CLI and Thunderbird mail API integration, not Options UI.
@@ -243,17 +270,62 @@ async function smoke(root, xpi) {
       await storage('set', [{ draftPolicy: { [popId]: { read: true, draft: true }, [localId]: { read: true } } }]);
     }, addonId, pop, local);
 
-    console.log('Checking unread read, Drafts import, and destination rejection');
+    console.log('Checking unread read and paginated header retrieval');
     const accounts = await tb('accounts');
     assert.deepEqual(accounts.map(account => account.id).sort(), [pop, local].sort());
     const identity = only(accounts.find(account => account.id === pop).identities, item => item.email === email, 'POP identity');
     const popFolders = await tb('folders', '--account', pop);
     const inbox = only(popFolders, item => item.name === 'Smoke Inbox', 'POP Smoke Inbox');
+    const batch = only(popFolders, item => item.name === 'Smoke Retrieval', 'POP Smoke Retrieval');
+    const sibling = only(popFolders, item => item.name === 'Smoke Sibling', 'POP Smoke Sibling');
     const draftFolder = item => item.specialUse.length === 1 && item.specialUse[0] === 'drafts';
     const drafts = only(popFolders, draftFolder, 'POP Drafts');
-    const foreign = only(await tb('folders', '--account', local), draftFolder, 'Local Folders Drafts');
-    const list = async (folder, unread = false) => (await tb('list', '--account', folder.accountId, '--folder', folder.id,
-      '--unread', String(unread), '--limit', '20')).messages;
+    const localFolders = await tb('folders', '--account', local);
+    const foreign = only(localFolders, draftFolder, 'Local Folders Drafts');
+    const foreignMail = only(localFolders, item => item.name === 'Smoke Foreign', 'Local Folders Smoke Foreign');
+    const inFolder = folder => ['--account', folder.accountId, '--folder', folder.id];
+    function assertPage(page, { accountId, folderId = null, order = 'database', limit }) {
+      assert.ok(Array.isArray(page?.messages), 'Missing messages array');
+      assert.ok(page.messages.length <= limit, `Page exceeded --limit ${limit}`);
+      assert.ok(page.nextCursor === null || (typeof page.nextCursor === 'string' && page.nextCursor.length > 0),
+        'Expected a nonempty nextCursor or null');
+      assert.equal(page.order, order);
+      assert.equal(page.truncated, page.nextCursor !== null);
+      assert.ok(Number.isSafeInteger(page.examined) && page.examined >= 0, 'Invalid examined count');
+      assert.equal(page.scope?.accountId, accountId);
+      assert.equal(page.scope.folderId, folderId);
+      assert.equal(page.scope.recursive, folderId === null);
+      for (const message of page.messages) {
+        assert.equal(message.accountId, accountId);
+        if (folderId !== null) assert.equal(message.folderId, folderId);
+      }
+    }
+    async function collect(command, args, expected, { replay = false } = {}) {
+      let page = await tb(command, ...args), examined = 0;
+      const messages = [], seen = new Set(), scope = page?.scope;
+      for (let i = 0; i < 32; i++) {
+        assertPage(page, expected);
+        assert.deepEqual(page.scope, scope, 'An advancing cursor must preserve its scope');
+        messages.push(...page.messages);
+        examined += page.examined;
+        const cursor = page.nextCursor;
+        if (cursor === null) {
+          assert.ok(examined >= messages.length, 'A completed scan must examine at least as many headers as it returns');
+          return messages;
+        }
+        // Empty pages can still have a continuation. Always advance by cursor, not message count.
+        assert.ok(!seen.has(cursor), 'Cursor did not advance');
+        seen.add(cursor);
+        if (i === 31) break;
+        page = await tb('next', '--cursor', cursor);
+        if (replay && (i === 0 || page?.nextCursor === null)) {
+          assert.deepEqual(await tb('next', '--cursor', cursor), page, 'Replay must return the same page');
+        }
+      }
+      assert.fail(`tb ${command} did not reach a null cursor within 32 pages`);
+    }
+    const list = (folder, unread = false) => collect('list', [...inFolder(folder), '--unread', String(unread), '--limit', '20'],
+      { accountId: folder.accountId, folderId: folder.id, limit: 20 });
     const read = message => tb('read', '--message', String(message.id));
     const [message] = await list(inbox, true);
     assert.equal(message?.subject, incomingSubject);
@@ -262,7 +334,76 @@ async function smoke(root, xpi) {
     assert.equal(readback.body.trimEnd(), incomingBody);
     assert.equal(readback.read, false);
     assert.deepEqual(await list(inbox, true), [message], 'Reading must not mark the message read');
+    const exact = await collect('search', [...inFolder(inbox), '--message-id', '<incoming@smoke.invalid>',
+      '--from', 'fixture@EXAMPLE.invalid', '--to', email, '--read', 'false', '--starred', 'false', '--body', incomingBody],
+    { accountId: pop, folderId: inbox.id, limit: 25 });
+    assert.deepEqual(exact, [message]);
+    assert.deepEqual(await list(inbox, true), [message], 'Body matching must not mark the message read');
 
+    const batchScope = { accountId: pop, folderId: batch.id, limit: 60 };
+    const batchArgs = [...inFolder(batch), '--limit', '60'];
+    const expectedBatch = retrievalFixtures.map(fixture => ({ ...fixture, folderId: batch.id }));
+    const headerKey = ({ folderId, date, subject }) => JSON.stringify([folderId, date, subject]);
+    function assertHeaders(actual, expected, { ordered = false, unread = false } = {}) {
+      assert.equal(new Set(actual.map(header => header.id)).size, actual.length, 'Duplicate message IDs across pages');
+      const keys = actual.map(headerKey), expectedKeys = expected.map(headerKey);
+      assert.deepEqual(ordered ? keys : keys.sort(), ordered ? expectedKeys : expectedKeys.sort());
+      if (unread) for (const header of actual) assert.equal(header.read, false);
+    }
+    assertHeaders(await collect('list', batchArgs, batchScope, { replay: true }), expectedBatch, { unread: true });
+    const auto = await run(process.execPath, [cli, 'list', '--home', bridge, ...batchArgs, '--all-pages'], { env, timeout: 40000 });
+    const lines = auto.stdout.trimEnd().split('\n').map(line => JSON.parse(line));
+    const summary = lines.pop();
+    assert.equal(summary.type, 'summary');
+    assert.equal(summary.ok && summary.complete, true);
+    assert.equal(summary.scope.source, 'thunderbird-local');
+    assert.equal(summary.scope.folderId, batch.id);
+    assert.equal(summary.examined, 135);
+    assert.equal(summary.matched, 135);
+    assert.equal(summary.bodyUnavailable, 0);
+    assert.equal(summary.bodyTruncated, 0);
+    assert.equal(summary.pages, lines.length);
+    assert.ok(lines.length >= 3);
+    assertHeaders(lines.flatMap((line, i) => {
+      assert.equal(line.type, 'page');
+      assert.equal(line.page, i + 1);
+      assert.ok(line.messages.length <= 60);
+      return line.messages;
+    }), expectedBatch, { unread: true });
+
+    const dateArgs = ['--since', retrievalSince, '--before', retrievalBefore];
+    const subjectArgs = ['--subject', 'bOuNdArY', ...dateArgs];
+    const inWindow = ({ date }) => date.slice(0, 10) >= retrievalSince && date.slice(0, 10) < retrievalBefore;
+    const expectedSubject = expectedBatch.filter(fixture => inWindow(fixture) && fixture.subject.toLowerCase().includes('boundary'));
+    const searchScope = { ...batchScope, limit: 25 };
+    await reject('search', 'FORBIDDEN', '--account', pop, '--folder', foreignMail.id, ...subjectArgs);
+    assertHeaders(await collect('search', [...inFolder(batch), ...subjectArgs], searchScope), expectedSubject);
+    assertHeaders(await collect('search', ['--account', pop, ...subjectArgs], { accountId: pop, limit: 25 }),
+      [...expectedSubject, { ...siblingFixture, folderId: sibling.id }]);
+    assertHeaders(await collect('search', ['--account', local, ...subjectArgs], { accountId: local, limit: 25 }),
+      [{ ...foreignFixture, folderId: foreignMail.id }]);
+    const queryArgs = ['--query', 'bOuNdArY', ...dateArgs];
+    assertHeaders(await collect('search', [...inFolder(batch), ...queryArgs], searchScope),
+      expectedBatch.filter(fixture => inWindow(fixture) && `${fixture.subject} ${fixture.from}`.toLowerCase().includes('boundary')));
+
+    if (majorVersion >= 148) {
+      const byDate = [...expectedBatch].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+      for (const order of ['oldest', 'newest']) {
+        const expected = order === 'oldest' ? byDate : [...byDate].reverse();
+        assertHeaders(await collect('list', [...batchArgs, '--order', order], { ...batchScope, order }), expected, { ordered: true });
+      }
+    } else {
+      await reject('list', 'SORT_UNSUPPORTED', ...batchArgs, '--order', 'newest');
+    }
+
+    const toClose = await tb('list', ...batchArgs);
+    assertPage(toClose, batchScope);
+    assert.notEqual(toClose.nextCursor, null, 'Expected a cursor to close');
+    assert.deepEqual(await tb('close', '--cursor', toClose.nextCursor), { closed: true });
+    await reject('next', 'CURSOR_EXPIRED', '--cursor', toClose.nextCursor);
+    assertHeaders(await collect('list', [...batchArgs, '--unread', 'true'], batchScope), expectedBatch, { unread: true });
+
+    console.log('Checking Drafts import and destination rejection');
     const draft = { accountId: pop, identityId: identity.id, to: ['recipient@example.invalid'], cc: [], bcc: [],
       subject: 'Debian smoke draft – 日本語', body: 'Synthetic draft\nGrüße from the offline profile.' };
     const file = join(root, 'draft.json');
@@ -289,7 +430,7 @@ async function smoke(root, xpi) {
     console.log('Checking graceful restart, persisted grant and request replay');
     await stop();
     await start();
-    await status();
+    await status(majorVersion);
     assert.deepEqual(await tb('accounts'), accounts);
     assert.deepEqual(await tb('request-status', '--request-id', reqId), saved);
     await assertDraft();

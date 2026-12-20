@@ -1,4 +1,5 @@
 import { fault, failure, success, object, text, integer, accountPolicy, header, bodyText } from './schema.mjs';
+import { queries } from './queries.mjs';
 
 export async function startExtension(api, { readOnly = false, draftOnly = false } = {}) {
   const experimental = !readOnly && !draftOnly;
@@ -43,6 +44,7 @@ export async function startExtension(api, { readOnly = false, draftOnly = false 
     const accounts = await api.accounts.list(false), p = await policy();
     return accounts.filter(a => Object.hasOwn(p, a.id) && Object.values(p[a.id]).some(Boolean));
   }
+  const retrieval = queries(api, allowed);
   const mail = experimental ? (await import('./outbox.mjs')).outbox(api, allowed) :
     draftOnly ? (await import('./drafts.mjs')).drafts(api, allowed) : null;
   async function dispatch({ operation, params = {} }) {
@@ -51,7 +53,8 @@ export async function startExtension(api, { readOnly = false, draftOnly = false 
     if (operation === 'status') {
       object(params, []);
       return { connected: ready, edition: readOnly ? 'read-only' : draftOnly ? 'read-draft' : 'experimental',
-        requiresApproval: experimental, ...(readOnly ? { readOnly: true } : {}) };
+        requiresApproval: experimental, extensionVersion: api.runtime.getManifest().version,
+        capabilities: { retrieval: true, dateSort: await retrieval.dateSort() }, ...(readOnly ? { readOnly: true } : {}) };
     }
     if (operation === 'accounts') {
       object(params, []);
@@ -72,30 +75,8 @@ export async function startExtension(api, { readOnly = false, draftOnly = false 
       }
       walk(account.rootFolder?.subFolders ?? account.folders); await allowed(params.accountId, 'read'); return folders;
     }
-    if (operation === 'list') {
-      object(params, ['accountId', 'folderId', 'unread', 'limit']); text(params.accountId, 128); text(params.folderId, 512);
-      const limit = integer(params.limit ?? 25, 1, 100);
-      if (params.unread !== undefined && typeof params.unread !== 'boolean') throw fault('INVALID_ARGS');
-      await allowed(params.accountId, 'read');
-      const folder = await api.folders.get(params.folderId, false);
-      if (folder.accountId !== params.accountId) throw fault('FORBIDDEN');
-      const messages = []; let page, pages = 0, truncated = false;
-      try {
-        page = await api.messages.query({ folderId: folder.id, ...(params.unread ? { unread: true } : {}) });
-        for (;;) {
-          await allowed(params.accountId, 'read');
-          for (const m of page.messages) {
-            if (m.folder?.accountId !== params.accountId || (params.unread && m.read)) continue;
-            if (messages.length === limit) { truncated = true; break; }
-            messages.push(header(m));
-          }
-          if (!page.id || messages.length >= limit || ++pages >= 50) { truncated ||= !!page.id; break; }
-          page = await api.messages.continueList(page.id);
-        }
-      } finally { if (page?.id) { try { await api.messages.abortList(page.id); } catch { /* Already exhausted. */ } } }
-      await allowed(params.accountId, 'read');
-      return { messages, truncated, order: 'database' };
-    }
+    if (operation === 'list' || operation === 'search') return retrieval.start(operation, params);
+    if (operation === 'next' || operation === 'close') return retrieval.continueSearch(operation, params);
     if (operation === 'read') {
       object(params, ['messageId', 'maxBody']); integer(params.messageId, 1, Number.MAX_SAFE_INTEGER);
       const max = integer(params.maxBody ?? 16000, 1, 64000);
@@ -118,7 +99,9 @@ export async function startExtension(api, { readOnly = false, draftOnly = false 
           const p = parsePolicy(message.policy);
           const ids = new Set((await api.accounts.list(false)).map(a => a.id));
           if (Object.keys(p).some(id => !ids.has(id))) throw fault('INVALID_ARGS');
-          await api.storage.local.set({ [policyKey]: p }); return success({ saved: true });
+          await api.storage.local.set({ [policyKey]: p });
+          retrieval.clear();
+          return success({ saved: true });
         }
         if (message.type === 'configuration') {
           object(message, ['type']);
@@ -135,7 +118,9 @@ export async function startExtension(api, { readOnly = false, draftOnly = false 
     try {
       const current = api.runtime.connectNative('org.thunderbird_cli.host');
       port = current;
-      current.onDisconnect.addListener(() => { if (port === current) { port = null; ready = false; } });
+      current.onDisconnect.addListener(() => {
+        if (port === current) { port = null; ready = false; retrieval.clear(); }
+      });
       current.onMessage.addListener(async request => {
         if (port !== current) return;
         if (request?.event === 'ready') { ready = true; return; }

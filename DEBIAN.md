@@ -14,12 +14,12 @@ npm --version
 
 Debian 13's stock `nodejs` may be older than 22. Use a maintained Node.js 22+ distribution from a trusted source, such as the [official Node.js binaries](https://nodejs.org/en/download). Keep that installation at a stable path; the native host launcher records the absolute path to Node.
 
-Download `thunderbird-cli-1.1.0.tgz`, `thunderbird-cli.xpi` and `SHA256SUMS` from [v1.1.0](https://github.com/BoYanZh/thunderbird-cli/releases/tag/v1.1.0). From the downloads directory, check the files with `sha256sum --ignore-missing --check SHA256SUMS` and confirm it reports `OK` for both. The read-only XPI is an alternative to, not an addition to, the stable XPI.
+Download `thunderbird-cli-1.2.0.tgz`, `thunderbird-cli.xpi` and `SHA256SUMS` from [v1.2.0](https://github.com/BoYanZh/thunderbird-cli/releases/tag/v1.2.0). From the downloads directory, check the files with `sha256sum --ignore-missing --check SHA256SUMS` and confirm it reports `OK` for both. The read-only XPI is an alternative to, not an addition to, the stable XPI.
 
 As the **unprivileged Debian user** who will run Thunderbird:
 
 ```sh
-npm install --global --ignore-scripts --prefix "$HOME/.local" ./thunderbird-cli-1.1.0.tgz
+npm install --global --ignore-scripts --prefix "$HOME/.local" ./thunderbird-cli-1.2.0.tgz
 export PATH="$HOME/.local/bin:$PATH"    # also add to your shell startup file
 
 tb setup
@@ -73,6 +73,10 @@ tb status
 ```
 
 If it must start at boot and keep running after SSH logout, an administrator can enable lingering for this Debian account with `sudo loginctl enable-linger "$(id -un)"`. This keeps the user service manager running, not just this unit. Stop the service (`systemctl --user stop thunderbird-cli.service`) before opening the same profile in a GUI. Never run two Thunderbird instances on the same profile. Reopen the GUI if login or grants need attention, then close it before restarting the service.
+
+### Search and page through results
+
+With matching v1.2.0 CLI and add-on, `tb status` reports `capabilities.retrieval`. `tb list --account ACCOUNT_ID --folder FOLDER_ID --limit 20` starts a folder scan; `tb search --account ACCOUNT_ID --subject 'invoice'` starts a search across that account's physical folders. Run `tb next --cursor TOKEN` with each returned `nextCursor` until it is `null`, even if a page has no matches. Run `tb close --cursor TOKEN` if stopping early. `newest` and `oldest` order require a single nonrecursive folder and Thunderbird 148+ (`capabilities.dateSort`); the Thunderbird 140 minimum still applies for database order. Retrieval covers local Thunderbird headers, not all mail on the server. See the [retrieval guide](README.md#search-and-read-mail) for filters, cursor behavior and opt-in body-search limits.
 
 ## Updates, rotation, removal
 
